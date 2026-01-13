@@ -60,8 +60,8 @@ def get_startup_script(args):
     
     # Escape single quotes for bash
     hashed_pwd = hashed_pwd.replace("'", "'\\''")
-    # Escape dollar signs for docker run (although single quotes usually handle it, but to be safe)
-    hashed_pwd = hashed_pwd.replace("$", "\\$")
+    # Do NOT escape dollar signs when using single quotes in bash.
+    # The previous version incorrectly added backslashes.
 
     return f"""#!/bin/bash
 set -x
