@@ -77,5 +77,18 @@ Confirm the changes to provision your storage bucket.
 - Community Slack: https://slack.pulumi.com/
 - GitHub Issues: https://github.com/pulumi/pulumi/issues
 
+#
+
 pulumi stack output web_ui_password --show-secrets
+
+#
+
 grep "Password is" /var/log/startup-script.log
+
+#
+
+pulumi login
+
+#
+
+pulumi stack init dev-cloud
