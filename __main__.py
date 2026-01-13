@@ -34,14 +34,36 @@ static_ip = compute.Address("wireguard-ip",
 )
 
 # Generate a random password for the WireGuard Web UI
+import bcrypt
+
+# ... (configuration variables remain same)
+
+# ... (network and firewall resources remain same)
+
+# ... (static_ip resource remains same)
+
+# Generate a random password for the WireGuard Web UI
 password = random.RandomPassword("wg-password",
     length=16,
     special=False
 )
 
 # Define the startup script to install Docker and run wg-easy
-startup_script = pulumi.Output.all(static_ip.address, password.result).apply(
-    lambda args: f"""#!/bin/bash
+# We need to compute the bcrypt hash of the password for wg-easy
+def get_startup_script(args):
+    ip_address, pwd = args
+    # Generate bcrypt hash
+    # wg-easy requires double dollar signs for docker compose/run environment variables when using $ in value,
+    # but here we are injecting into a python formatting string, then into a bash script.
+    # Python's bcrypt.hashpw returns a byte string.
+    hashed_pwd = bcrypt.hashpw(pwd.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    
+    # Escape single quotes for bash
+    hashed_pwd = hashed_pwd.replace("'", "'\\''")
+    # Escape dollar signs for docker run (although single quotes usually handle it, but to be safe)
+    hashed_pwd = hashed_pwd.replace("$", "\\$")
+
+    return f"""#!/bin/bash
 set -x
 exec > /var/log/startup-script.log 2>&1
 
@@ -62,10 +84,14 @@ mkdir -p ~/.wg-easy
 
 # Run wg-easy container
 echo "Starting wg-easy container..."
+# Stop any existing container
+docker stop wg-easy || true
+docker rm wg-easy || true
+
 docker run -d \\
   --name=wg-easy \\
-  -e WG_HOST={args[0]} \\
-  -e PASSWORD={args[1]} \\
+  -e WG_HOST={ip_address} \\
+  -e PASSWORD_HASH='{hashed_pwd}' \\
   -v ~/.wg-easy:/etc/wireguard \\
   -p 51820:51820/udp \\
   -p 51821:51821/tcp \\
@@ -76,9 +102,10 @@ docker run -d \\
   --restart unless-stopped \\
   ghcr.io/wg-easy/wg-easy
 
-echo "Setup complete."
+echo "Setup complete. Password is: {pwd}"
 """
-)
+
+startup_script = pulumi.Output.all(static_ip.address, password.result).apply(get_startup_script)
 
 # Create the Compute Engine instance
 instance = compute.Instance("wireguard-vm",
