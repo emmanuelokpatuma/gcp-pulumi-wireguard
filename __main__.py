@@ -42,15 +42,26 @@ password = random.RandomPassword("wg-password",
 # Define the startup script to install Docker and run wg-easy
 startup_script = pulumi.Output.all(static_ip.address, password.result).apply(
     lambda args: f"""#!/bin/bash
-# Update and install Docker
-curl -fsSL https://get.docker.com -o get-docker.sh
-sh get-docker.sh
+set -x
+exec > /var/log/startup-script.log 2>&1
+
+echo "Starting setup..."
+
+# Wait for apt lock
+while fuser /var/lib/dpkg/lock >/dev/null 2>&1 ; do
+    echo "Waiting for other software managers to finish..." 
+    sleep 5
+done
+
+# Update and install Docker via apt (more robust on GCP Ubuntu)
+apt-get update
+apt-get install -y docker.io docker-compose
 
 # Create directory for WireGuard config
 mkdir -p ~/.wg-easy
 
 # Run wg-easy container
-# Using host networking or specific port mapping. wg-easy docs recommend specific ports.
+echo "Starting wg-easy container..."
 docker run -d \\
   --name=wg-easy \\
   -e WG_HOST={args[0]} \\
@@ -64,6 +75,8 @@ docker run -d \\
   --sysctl="net.ipv4.ip_forward=1" \\
   --restart unless-stopped \\
   ghcr.io/wg-easy/wg-easy
+
+echo "Setup complete."
 """
 )
 
